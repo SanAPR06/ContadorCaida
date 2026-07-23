@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Contador Caída</title>
+<style>
+  :root{
+    --bg:#0b0f17;
+    --surface:#141a24;
+    --surface-2:#1c2432;
+    --border:#252e3d;
+    --text:#f2f4f7;
+    --muted:#828d9e;
+    --accent:#22c55e;
+    --accent-text:#04170c;
+    --teamA:#3b82f6;
+    --teamB:#f43f5e;
+    --danger:#f87171;
+    --font-display:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none;}
+  html,body{
+    height:100%;
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+    overflow:hidden;
+    overscroll-behavior:none;
+    touch-action:none;
+    transition:background-color 0.25s ease, color 0.25s ease;
+  }
+  #app{height:100vh; height:100dvh; width:100vw; position:relative;}
+  .screen{position:absolute; inset:0; display:none; flex-direction:column;}
+  .screen.active{display:flex;}
+
+  /* ---------- SETUP SCREEN ---------- */
+  #setup{
+    justify-content:center;
+    align-items:center;
+    padding:24px;
+    gap:16px;
+    overflow-y:auto;
+    touch-action:pan-y;
+  }
+  #setup h1{font-family:var(--font-display); font-size:30px; font-weight:500; letter-spacing:-0.3px; margin:0; text-align:center;}
+  #setup .sub{color:var(--muted); font-size:13px; margin-bottom:4px; text-align:center;}
+  .setup-box{width:100%; max-width:400px; display:flex; flex-direction:column; gap:14px;}
+  .field label{display:block; font-size:12px; color:var(--muted); margin-bottom:6px; font-weight:600; letter-spacing:0.2px;}
+  .field input[type=text], .field input[type=number]{
+    width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--border);
+    background:var(--surface); color:var(--text); font-size:16px; outline:none;
+    transition:border-color 0.15s ease;
+  }
+  .field input:focus{border-color:var(--accent);}
+  .teamA-dot, .teamB-dot{position:relative; padding-left:16px;}
+  .teamA-dot::before, .teamB-dot::before{
+    content:''; position:absolute; left:0; top:4px; width:8px; height:8px; border-radius:50%;
+  }
+  .teamA-dot::before{background:var(--teamA);}
+  .teamB-dot::before{background:var(--teamB);}
+  .chip-row{display:flex; flex-wrap:wrap; gap:6px;}
+  .chip{
+    flex:1 1 auto; min-width:44px; text-align:center; padding:9px 10px; border-radius:999px;
+    background:var(--surface); border:1px solid var(--border); color:var(--text);
+    font-size:14px; font-weight:600; cursor:pointer; transition:background-color 0.15s ease, color 0.15s ease;
+  }
+  .chip.selected{background:var(--accent); border-color:var(--accent); color:var(--accent-text);}
+  .big-btn{
+    padding:15px; border-radius:14px; border:none; font-size:16px; font-weight:700;
+    background:var(--accent); color:var(--accent-text); margin-top:4px; cursor:pointer;
+  }
+  .big-btn:active{opacity:0.85;}
+  .big-btn.danger{background:var(--danger); color:#2a0a0a;}
+
+  .modal-corner-btn{
+    position:absolute; top:14px; right:14px; width:32px; height:32px; border-radius:50%;
+    background:var(--surface-2); border:1px solid var(--border); color:var(--text);
+    font-size:15px; display:flex; align-items:center; justify-content:center; cursor:pointer; z-index:1;
+  }
+
+  /* ---------- GAME SCREEN ---------- */
+  #game{height:100%;}
+  .team-card{
+    flex:1; position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:6px; overflow:hidden; color:#ffffff;
+  }
+  .team-card.teamA{background:var(--teamA);}
+  .team-card.teamB{background:var(--teamB);}
+  .team-card.flip{transform:rotate(180deg);}
+  .team-name{font-size:18px; font-weight:700; letter-spacing:0.2px; opacity:0.95; text-align:center; padding:0 12px;}
+  .team-score{font-family:var(--font-display); font-size:min(26vw, 124px); font-weight:800; line-height:1; letter-spacing:-2px;}
+  .team-games{font-size:13px; opacity:0.85; font-weight:500;}
+  .pulse{animation:pulse 0.25s ease;}
+  @keyframes pulse{0%{transform:scale(1);}50%{transform:scale(1.07);}100%{transform:scale(1);}}
+  .pulse.flip{animation:pulseFlip 0.25s ease;}
+  @keyframes pulseFlip{0%{transform:rotate(180deg) scale(1);}50%{transform:rotate(180deg) scale(1.07);}100%{transform:rotate(180deg) scale(1);}}
+
+  #midbar{
+    position:absolute; display:flex; align-items:center; justify-content:center; gap:8px;
+    z-index:5; pointer-events:none;
+  }
+  #midbar > *{pointer-events:auto;}
+  #midbar.mid-facing{ top:50%; left:0; right:0; transform:translateY(-50%); flex-direction:row; }
+  #midbar.mid-side{ left:50%; top:0; bottom:0; transform:translateX(-50%); flex-direction:column; }
+  #game.layout-facing{ flex-direction:column; }
+  #game.layout-side{ flex-direction:row; }
+  #game.layout-side .team-card{ padding:0 16px; }
+  #game.layout-side .team-score{ font-size:min(20vw, 108px); }
+  #game.layout-side .team-name{ font-size:15px; }
+  .pill{
+    background:var(--surface); border:1px solid var(--border); border-radius:999px;
+    padding:6px 12px; font-size:11px; color:var(--muted); white-space:nowrap; font-weight:600;
+  }
+  .icon-btn{
+    width:36px; height:36px; border-radius:50%; background:var(--surface); border:1px solid var(--border);
+    color:var(--text); font-size:16px; display:flex; align-items:center; justify-content:center; cursor:pointer;
+  }
+
+  /* ---------- MODAL ---------- */
+  .modal-overlay{
+    position:absolute; inset:0; background:rgba(0,0,0,0.6); backdrop-filter:blur(2px); display:none;
+    align-items:center; justify-content:center; z-index:20; padding:20px; touch-action:none;
+  }
+  .modal-overlay.active{display:flex;}
+  #confirmModal{z-index:30;}
+  #themeModal{z-index:25;}
+  .modal-box{
+    position:relative;
+    background:var(--surface); border:1px solid var(--border); border-radius:20px; padding:22px; width:100%; max-width:380px;
+    display:flex; flex-direction:column; gap:14px; max-height:85vh; overflow-y:auto; touch-action:pan-y;
+    box-shadow:0 20px 50px rgba(0,0,0,0.35);
+  }
+  .modal-box h2{margin:0; font-size:18px; font-weight:700; text-align:center; letter-spacing:-0.2px;}
+  .modal-box p{margin:0; color:var(--muted); font-size:13px; text-align:center;}
+  .modal-actions{display:flex; flex-direction:column; gap:8px; margin-top:4px;}
+  .btn-secondary{
+    padding:13px; border-radius:12px; border:1px solid var(--border); background:transparent; color:var(--text);
+    font-size:14px; font-weight:600; cursor:pointer;
+  }
+  .btn-danger{color:var(--danger); border-color:var(--danger);}
+  .hint{font-size:11px; color:var(--muted); text-align:center; margin-top:0;}
+
+  /* ---------- COMPACT SETTINGS MODAL ---------- */
+  #settingsModal .modal-box{padding:16px; gap:10px;}
+  #settingsModal h2{font-size:16px;}
+  #settingsModal .field label{margin-bottom:4px; font-size:11px;}
+  #settingsModal .field input[type=number]{padding:9px; font-size:15px;}
+  #settingsModal .chip{padding:7px 8px; font-size:12.5px;}
+  #settingsModal .hint{font-size:10.5px; margin-top:0;}
+  #settingsModal .modal-actions{gap:7px; margin-top:0;}
+  #settingsModal .big-btn, #settingsModal .btn-secondary{padding:10px; font-size:13px;}
+  .danger-zone{border-top:1px solid var(--border); padding-top:10px; margin-top:2px;}
+
+  /* ---------- HISTORY ---------- */
+  .history-list{display:flex; flex-direction:column; gap:6px; max-height:50vh; overflow-y:auto; touch-action:pan-y;}
+  .history-row{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    background:var(--surface-2); border-radius:10px; padding:10px 12px; font-size:13px;
+  }
+  .history-row .hr-score{font-weight:700;}
+  .history-row .hr-tally{color:var(--muted); font-size:11px; white-space:nowrap;}
+  .history-empty{color:var(--muted); font-size:13px; text-align:center; padding:12px 0;}
+
+  /* ---------- THEME PICKER ---------- */
+  .theme-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+  .theme-swatch{
+    display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px 8px;
+    border-radius:16px; border:2px solid var(--border); background:transparent; cursor:pointer;
+  }
+  .theme-swatch.selected{border-color:var(--accent);}
+  .swatch-preview{width:100%; height:42px; border-radius:10px; display:flex; align-items:flex-end; overflow:hidden; border:1px solid rgba(255,255,255,0.08);}
+  .swatch-preview span{flex:1; height:14px;}
+  .swatch-name{font-size:12px; font-weight:600; color:var(--text);}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- SETUP SCREEN -->
+  <div id="setup" class="screen active">
+    <h1>Contador Caída</h1>
+    <div class="sub">Configura la partida antes de empezar</div>
+    <div class="setup-box">
+      <div class="field teamA-dot">
+        <label>Nombre Equipo A</label>
+        <input type="text" id="nameA" placeholder="Equipo 1" maxlength="20">
+      </div>
+      <div class="field teamB-dot">
+        <label>Nombre Equipo B</label>
+        <input type="text" id="nameB" placeholder="Equipo 2" maxlength="20">
+      </div>
+      <div class="field">
+        <label>Puntos para ganar una partida</label>
+        <input type="number" id="targetPoints" value="24" min="1" max="500">
+      </div>
+      <div class="field">
+        <label>¿Mejor de cuántas partidas?</label>
+        <div class="chip-row" id="bestOfRow">
+          <div class="chip" data-val="1">1</div>
+          <div class="chip selected" data-val="3">3</div>
+          <div class="chip" data-val="5">5</div>
+          <div class="chip" data-val="7">7</div>
+          <div class="chip" data-val="9">9</div>
+          <div class="chip" data-val="11">11</div>
+        </div>
+      </div>
+      <div class="field">
+        <label>Diseño de pantalla</label>
+        <div class="chip-row" id="layoutRow">
+          <div class="chip selected" data-val="side">Lado a lado (una persona anota)</div>
+          <div class="chip" data-val="facing">Enfrentados (cada equipo ve su lado)</div>
+        </div>
+      </div>
+      <button class="big-btn" id="startBtn">Comenzar</button>
+    </div>
+  </div>
+
+  <!-- GAME SCREEN -->
+  <div id="game" class="screen" style="flex-direction:column;">
+    <div class="team-card teamB flip" id="cardB">
+      <div class="team-name" id="labelB">Equipo 2</div>
+      <div class="team-score" id="scoreB">0</div>
+      <div class="team-games" id="gamesB">Partidas: 0</div>
+    </div>
+
+    <div id="midbar">
+      <div class="pill" id="seriesInfo">Mejor de 3</div>
+      <button class="icon-btn" id="historyBtn">🕑</button>
+      <button class="icon-btn" id="settingsBtn">⚙</button>
+    </div>
+
+    <div class="team-card teamA" id="cardA">
+      <div class="team-name" id="labelA">Equipo 1</div>
+      <div class="team-score" id="scoreA">0</div>
+      <div class="team-games" id="gamesA">Partidas: 0</div>
+    </div>
+  </div>
+
+  <!-- WIN ROUND MODAL -->
+  <div class="modal-overlay" id="roundModal">
+    <div class="modal-box">
+      <h2 id="roundWinnerText">¡Equipo gana la partida!</h2>
+      <p id="roundScoreText"></p>
+      <div class="modal-actions">
+        <button class="big-btn" id="nextRoundBtn">Siguiente partida</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SERIES CHAMPION MODAL -->
+  <div class="modal-overlay" id="seriesModal">
+    <div class="modal-box">
+      <h2 id="seriesWinnerText">¡Campeón de la serie!</h2>
+      <p id="seriesScoreText"></p>
+      <div class="modal-actions">
+        <button class="big-btn" id="newSeriesBtn">Nueva serie</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HISTORY MODAL -->
+  <div class="modal-overlay" id="historyModal">
+    <div class="modal-box">
+      <h2>Historial de partidas</h2>
+      <div class="history-list" id="historyList"></div>
+      <div class="modal-actions">
+        <button class="btn-secondary" id="closeHistoryBtn">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIRM MODAL -->
+  <div class="modal-overlay" id="confirmModal">
+    <div class="modal-box">
+      <h2 id="confirmTitle">⚠️ ¿Estás seguro?</h2>
+      <p id="confirmText"></p>
+      <div class="modal-actions">
+        <button class="big-btn danger" id="confirmYesBtn">Sí, continuar</button>
+        <button class="btn-secondary" id="confirmNoBtn">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- THEME MODAL -->
+  <div class="modal-overlay" id="themeModal">
+    <div class="modal-box">
+      <h2>Elegí un tema</h2>
+      <div class="theme-grid" id="themeGrid"></div>
+      <div class="modal-actions">
+        <button class="btn-secondary" id="closeThemeBtn">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div class="modal-overlay" id="settingsModal">
+    <div class="modal-box">
+      <button class="modal-corner-btn" id="themeBtnCorner" title="Cambiar tema">🎨</button>
+      <h2>Ajustes</h2>
+      <div class="field">
+        <label>Puntos para ganar</label>
+        <input type="number" id="editTargetPoints" min="1" max="500">
+      </div>
+      <div class="field">
+        <label>Diseño de pantalla</label>
+        <div class="chip-row" id="editLayoutRow">
+          <div class="chip" data-val="side">Lado a lado</div>
+          <div class="chip" data-val="facing">Enfrentados</div>
+        </div>
+      </div>
+      <p class="hint">El cambio aplica desde la partida actual en adelante.</p>
+      <div class="modal-actions">
+        <button class="big-btn" id="applySettingsBtn">Aplicar</button>
+        <button class="btn-secondary" id="closeSettingsBtn">Cerrar</button>
+      </div>
+      <div class="danger-zone">
+        <div class="modal-actions">
+          <button class="btn-secondary" id="resetRoundBtn">Reiniciar partida actual (0-0)</button>
+          <button class="btn-secondary btn-danger" id="resetSeriesBtn">Reiniciar toda la serie</button>
+          <button class="btn-secondary btn-danger" id="exitBtn">Salir al inicio</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  var STORAGE_KEY = 'contadorCaidaState';
+
+  var SANS_FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif';
+  var SERIF_FONT = 'Georgia,"Playfair Display","Times New Roman",serif';
+
+  var THEMES = {
+    dark:     { name:'Oscuro',   bg:'#0b0f17', surface:'#141a24', surface2:'#1c2432', border:'#252e3d', text:'#f2f4f7', muted:'#828d9e', accent:'#22c55e', accentText:'#04170c', teamA:'#3b82f6', teamB:'#f43f5e', danger:'#f87171', font:SANS_FONT },
+    light:    { name:'Claro',    bg:'#f3f4f6', surface:'#ffffff', surface2:'#f0f1f4', border:'#e2e4e9', text:'#12151a', muted:'#6b7280', accent:'#16a34a', accentText:'#ffffff', teamA:'#2563eb', teamB:'#e11d48', danger:'#dc2626', font:SANS_FONT },
+    aurora:   { name:'Aurora',   bg:'#120a1f', surface:'#1c1230', surface2:'#251938', border:'#332452', text:'#f3ecff', muted:'#a493c4', accent:'#a855f7', accentText:'#1a0630', teamA:'#8b5cf6', teamB:'#ec4899', danger:'#f43f5e', font:SANS_FONT },
+    forest:   { name:'Bosque',   bg:'#07130f', surface:'#0f221b', surface2:'#142c23', border:'#1d3c30', text:'#e9fff5', muted:'#7fa896', accent:'#10b981', accentText:'#02150f', teamA:'#0ea5a5', teamB:'#f59e0b', danger:'#f87171', font:SANS_FONT },
+    boutique: { name:'Boutique', bg:'#ede7dd', surface:'#ffffff', surface2:'#f5f0e7', border:'#ddd2c1', text:'#201c17', muted:'#8a7d6b', accent:'#b5624a', accentText:'#fdf9f4', teamA:'#241f1a', teamB:'#b5624a', danger:'#9c3b2c', font:SERIF_FONT }
+  };
+
+  var state = {
+    nameA: 'Equipo 1',
+    nameB: 'Equipo 2',
+    target: 24,
+    bestOf: 3,
+    layout: 'side',
+    theme: 'dark',
+    scoreA: 0,
+    scoreB: 0,
+    gamesA: 0,
+    gamesB: 0,
+    history: [],
+    started: false
+  };
+
+  function winsNeeded(){ return Math.ceil(state.bestOf / 2); }
+
+  function save(){
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }catch(e){}
+  }
+  function load(){
+    try{
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if(raw){
+        var parsed = JSON.parse(raw);
+        Object.assign(state, parsed);
+      }
+    }catch(e){}
+  }
+
+  var setupScreen = document.getElementById('setup');
+  var gameScreen = document.getElementById('game');
+  var nameAInput = document.getElementById('nameA');
+  var nameBInput = document.getElementById('nameB');
+  var targetInput = document.getElementById('targetPoints');
+  var bestOfRow = document.getElementById('bestOfRow');
+  var layoutRow = document.getElementById('layoutRow');
+  var startBtn = document.getElementById('startBtn');
+  var midbar = document.getElementById('midbar');
+
+  var labelA = document.getElementById('labelA');
+  var labelB = document.getElementById('labelB');
+  var scoreAEl = document.getElementById('scoreA');
+  var scoreBEl = document.getElementById('scoreB');
+  var gamesAEl = document.getElementById('gamesA');
+  var gamesBEl = document.getElementById('gamesB');
+  var cardA = document.getElementById('cardA');
+  var cardB = document.getElementById('cardB');
+  var seriesInfo = document.getElementById('seriesInfo');
+
+  var roundModal = document.getElementById('roundModal');
+  var roundWinnerText = document.getElementById('roundWinnerText');
+  var roundScoreText = document.getElementById('roundScoreText');
+  var nextRoundBtn = document.getElementById('nextRoundBtn');
+
+  var seriesModal = document.getElementById('seriesModal');
+  var seriesWinnerText = document.getElementById('seriesWinnerText');
+  var seriesScoreText = document.getElementById('seriesScoreText');
+  var newSeriesBtn = document.getElementById('newSeriesBtn');
+
+  var historyBtn = document.getElementById('historyBtn');
+  var historyModal = document.getElementById('historyModal');
+  var historyList = document.getElementById('historyList');
+  var closeHistoryBtn = document.getElementById('closeHistoryBtn');
+
+  var settingsBtn = document.getElementById('settingsBtn');
+  var settingsModal = document.getElementById('settingsModal');
+  var editTargetPoints = document.getElementById('editTargetPoints');
+  var editLayoutRow = document.getElementById('editLayoutRow');
+  var applySettingsBtn = document.getElementById('applySettingsBtn');
+  var resetRoundBtn = document.getElementById('resetRoundBtn');
+  var resetSeriesBtn = document.getElementById('resetSeriesBtn');
+  var exitBtn = document.getElementById('exitBtn');
+  var closeSettingsBtn = document.getElementById('closeSettingsBtn');
+
+  var confirmModal = document.getElementById('confirmModal');
+  var confirmText = document.getElementById('confirmText');
+  var confirmYesBtn = document.getElementById('confirmYesBtn');
+  var confirmNoBtn = document.getElementById('confirmNoBtn');
+  var pendingConfirm = null;
+
+  var themeBtnCorner = document.getElementById('themeBtnCorner');
+  var themeModal = document.getElementById('themeModal');
+  var themeGrid = document.getElementById('themeGrid');
+  var closeThemeBtn = document.getElementById('closeThemeBtn');
+
+  function showConfirm(message, onConfirm){
+    confirmText.textContent = message;
+    pendingConfirm = onConfirm;
+    confirmModal.classList.add('active');
+  }
+  confirmYesBtn.addEventListener('click', function(){
+    confirmModal.classList.remove('active');
+    var cb = pendingConfirm;
+    pendingConfirm = null;
+    if(cb) cb();
+  });
+  confirmNoBtn.addEventListener('click', function(){
+    confirmModal.classList.remove('active');
+    pendingConfirm = null;
+  });
+
+  // ---------- THEMES ----------
+  function applyTheme(key){
+    var t = THEMES[key] ? key : 'dark';
+    state.theme = t;
+    var c = THEMES[t];
+    var root = document.documentElement.style;
+    root.setProperty('--bg', c.bg);
+    root.setProperty('--surface', c.surface);
+    root.setProperty('--surface-2', c.surface2);
+    root.setProperty('--border', c.border);
+    root.setProperty('--text', c.text);
+    root.setProperty('--muted', c.muted);
+    root.setProperty('--accent', c.accent);
+    root.setProperty('--accent-text', c.accentText);
+    root.setProperty('--teamA', c.teamA);
+    root.setProperty('--teamB', c.teamB);
+    root.setProperty('--danger', c.danger);
+    root.setProperty('--font-display', c.font || SANS_FONT);
+    save();
+  }
+  function renderThemeGrid(){
+    themeGrid.innerHTML = '';
+    Object.keys(THEMES).forEach(function(key){
+      var t = THEMES[key];
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'theme-swatch' + (state.theme === key ? ' selected' : '');
+      btn.innerHTML =
+        '<span class="swatch-preview" style="background:' + t.bg + '">' +
+          '<span style="background:' + t.teamA + '"></span>' +
+          '<span style="background:' + t.teamB + '"></span>' +
+        '</span>' +
+        '<span class="swatch-name">' + t.name + '</span>';
+      btn.addEventListener('click', function(){
+        applyTheme(key);
+        renderThemeGrid();
+      });
+      themeGrid.appendChild(btn);
+    });
+  }
+  function openThemeModal(){
+    renderThemeGrid();
+    themeModal.classList.add('active');
+  }
+  themeBtnCorner.addEventListener('click', openThemeModal);
+  closeThemeBtn.addEventListener('click', function(){
+    themeModal.classList.remove('active');
+  });
+
+  // ---------- SETUP SCREEN LOGIC ----------
+  function wireChipRow(rowEl){
+    rowEl.addEventListener('click', function(e){
+      var chip = e.target.closest('.chip');
+      if(!chip) return;
+      Array.prototype.forEach.call(rowEl.querySelectorAll('.chip'), function(c){ c.classList.remove('selected'); });
+      chip.classList.add('selected');
+    });
+  }
+  wireChipRow(bestOfRow);
+  wireChipRow(layoutRow);
+  wireChipRow(editLayoutRow);
+
+  startBtn.addEventListener('click', function(){
+    state.nameA = (nameAInput.value.trim() || 'Equipo 1');
+    state.nameB = (nameBInput.value.trim() || 'Equipo 2');
+    var t = parseInt(targetInput.value, 10);
+    state.target = (isNaN(t) || t < 1) ? 24 : t;
+    var selectedChip = bestOfRow.querySelector('.chip.selected');
+    state.bestOf = selectedChip ? parseInt(selectedChip.getAttribute('data-val'), 10) : 3;
+    var selectedLayout = layoutRow.querySelector('.chip.selected');
+    state.layout = selectedLayout ? selectedLayout.getAttribute('data-val') : 'side';
+    state.scoreA = 0;
+    state.scoreB = 0;
+    state.gamesA = 0;
+    state.gamesB = 0;
+    state.history = [];
+    state.started = true;
+    save();
+    showGame();
+  });
+
+  function showGame(){
+    setupScreen.classList.remove('active');
+    gameScreen.classList.add('active');
+    applyLayout();
+    renderAll();
+  }
+
+  function applyLayout(){
+    var facing = state.layout === 'facing';
+    gameScreen.classList.toggle('layout-facing', facing);
+    gameScreen.classList.toggle('layout-side', !facing);
+    midbar.classList.toggle('mid-facing', facing);
+    midbar.classList.toggle('mid-side', !facing);
+    cardB.classList.toggle('flip', facing);
+  }
+  function showSetup(){
+    gameScreen.classList.remove('active');
+    setupScreen.classList.add('active');
+  }
+
+  function renderAll(){
+    labelA.textContent = state.nameA;
+    labelB.textContent = state.nameB;
+    scoreAEl.textContent = state.scoreA;
+    scoreBEl.textContent = state.scoreB;
+    gamesAEl.textContent = 'Partidas: ' + state.gamesA;
+    gamesBEl.textContent = 'Partidas: ' + state.gamesB;
+    seriesInfo.textContent = 'Mejor de ' + state.bestOf + ' · Meta: ' + state.target + ' pts';
+  }
+
+  // ---------- SCORE INTERACTION (tap / swipe) ----------
+  function addPoints(team, delta){
+    if(roundModal.classList.contains('active') || seriesModal.classList.contains('active') || settingsModal.classList.contains('active') || historyModal.classList.contains('active') || confirmModal.classList.contains('active') || themeModal.classList.contains('active')) return;
+    if(team === 'A'){
+      state.scoreA = Math.min(state.target, Math.max(0, state.scoreA + delta));
+      bump(scoreAEl, cardA);
+    } else {
+      state.scoreB = Math.min(state.target, Math.max(0, state.scoreB + delta));
+      bump(scoreBEl, cardB);
+    }
+    renderAll();
+    save();
+    checkWin();
+  }
+
+  function bump(scoreEl, cardEl){
+    scoreEl.classList.remove('pulse');
+    void scoreEl.offsetWidth;
+    scoreEl.classList.add('pulse');
+    if(cardEl.classList.contains('flip')) scoreEl.classList.add('flip');
+    if(navigator.vibrate) navigator.vibrate(15);
+  }
+
+  function checkWin(){
+    if(state.scoreA >= state.target){
+      onRoundWin('A');
+    } else if(state.scoreB >= state.target){
+      onRoundWin('B');
+    }
+  }
+
+  function onRoundWin(team){
+    if(team === 'A') state.gamesA++; else state.gamesB++;
+    state.history.push({ a: state.scoreA, b: state.scoreB, ta: state.gamesA, tb: state.gamesB });
+    save();
+    renderAll();
+    var need = winsNeeded();
+    if(state.gamesA >= need || state.gamesB >= need){
+      var champName = state.gamesA >= need ? state.nameA : state.nameB;
+      seriesWinnerText.textContent = '🏆 ' + champName + ' gana la serie';
+      seriesScoreText.textContent = state.nameA + ' ' + state.gamesA + ' - ' + state.gamesB + ' ' + state.nameB;
+      seriesModal.classList.add('active');
+    } else {
+      var winnerName = team === 'A' ? state.nameA : state.nameB;
+      roundWinnerText.textContent = '🎉 ' + winnerName + ' gana la partida';
+      roundScoreText.textContent = 'Partidas: ' + state.nameA + ' ' + state.gamesA + ' - ' + state.gamesB + ' ' + state.nameB;
+      roundModal.classList.add('active');
+    }
+  }
+
+  nextRoundBtn.addEventListener('click', function(){
+    state.scoreA = 0;
+    state.scoreB = 0;
+    save();
+    renderAll();
+    roundModal.classList.remove('active');
+  });
+
+  newSeriesBtn.addEventListener('click', function(){
+    state.scoreA = 0;
+    state.scoreB = 0;
+    state.gamesA = 0;
+    state.gamesB = 0;
+    state.history = [];
+    save();
+    renderAll();
+    seriesModal.classList.remove('active');
+    showSetup();
+  });
+
+  // ---------- HISTORY ----------
+  function renderHistory(){
+    historyList.innerHTML = '';
+    if(state.history.length === 0){
+      var empty = document.createElement('div');
+      empty.className = 'history-empty';
+      empty.textContent = 'Sin partidas jugadas aún.';
+      historyList.appendChild(empty);
+      return;
+    }
+    for(var i = state.history.length - 1; i >= 0; i--){
+      var r = state.history[i];
+      var row = document.createElement('div');
+      row.className = 'history-row';
+      row.innerHTML =
+        '<span class="hr-score">' + state.nameA + ' ' + r.a + ' - ' + r.b + ' ' + state.nameB + '</span>' +
+        '<span class="hr-tally">(' + r.ta + '-' + r.tb + ')</span>';
+      historyList.appendChild(row);
+    }
+  }
+  historyBtn.addEventListener('click', function(){
+    renderHistory();
+    historyModal.classList.add('active');
+  });
+  closeHistoryBtn.addEventListener('click', function(){
+    historyModal.classList.remove('active');
+  });
+
+  // ---------- SETTINGS ----------
+  settingsBtn.addEventListener('click', function(){
+    editTargetPoints.value = state.target;
+    Array.prototype.forEach.call(editLayoutRow.querySelectorAll('.chip'), function(c){
+      c.classList.toggle('selected', c.getAttribute('data-val') === state.layout);
+    });
+    settingsModal.classList.add('active');
+  });
+  closeSettingsBtn.addEventListener('click', function(){
+    settingsModal.classList.remove('active');
+  });
+  applySettingsBtn.addEventListener('click', function(){
+    var t = parseInt(editTargetPoints.value, 10);
+    if(!isNaN(t) && t > 0){
+      state.target = t;
+    }
+    var selectedLayout = editLayoutRow.querySelector('.chip.selected');
+    if(selectedLayout){
+      state.layout = selectedLayout.getAttribute('data-val');
+    }
+    save();
+    applyLayout();
+    renderAll();
+    settingsModal.classList.remove('active');
+  });
+  resetRoundBtn.addEventListener('click', function(){
+    state.scoreA = 0;
+    state.scoreB = 0;
+    save();
+    renderAll();
+    settingsModal.classList.remove('active');
+  });
+  resetSeriesBtn.addEventListener('click', function(){
+    showConfirm('¿Reiniciar toda la serie? Se perderá el conteo de partidas ganadas y el historial.', function(){
+      state.scoreA = 0;
+      state.scoreB = 0;
+      state.gamesA = 0;
+      state.gamesB = 0;
+      state.history = [];
+      save();
+      renderAll();
+      settingsModal.classList.remove('active');
+    });
+  });
+  exitBtn.addEventListener('click', function(){
+    showConfirm('¿Salir al inicio? La partida actual y el historial se perderán.', function(){
+      state.scoreA = 0;
+      state.scoreB = 0;
+      state.gamesA = 0;
+      state.gamesB = 0;
+      state.history = [];
+      state.started = false;
+      save();
+      settingsModal.classList.remove('active');
+      showSetup();
+    });
+  });
+
+  // ---------- TAP / SWIPE HANDLING ----------
+  function attachGestures(el, team){
+    var startY = 0, startX = 0, startTime = 0, tracking = false;
+    var THRESHOLD = 40;
+
+    el.addEventListener('pointerdown', function(e){
+      tracking = true;
+      startY = e.clientY;
+      startX = e.clientX;
+      startTime = Date.now();
+    });
+    el.addEventListener('pointerup', function(e){
+      if(!tracking) return;
+      tracking = false;
+      var dy = e.clientY - startY;
+      var dx = e.clientX - startX;
+      if(Math.abs(dx) > Math.abs(dy) * 1.2) return; // mostly horizontal, ignore
+      var effectiveDy = el.classList.contains('flip') ? -dy : dy;
+      if(Math.abs(dy) < THRESHOLD){
+        addPoints(team, 1);
+      } else if(effectiveDy < 0){
+        addPoints(team, 3);
+      } else {
+        addPoints(team, -1);
+      }
+    });
+    el.addEventListener('pointercancel', function(){ tracking = false; });
+  }
+
+  attachGestures(cardA, 'A');
+  attachGestures(cardB, 'B');
+
+  // ---------- INIT ----------
+  load();
+  applyTheme(state.theme);
+  if(state.started){
+    nameAInput.value = state.nameA;
+    nameBInput.value = state.nameB;
+    targetInput.value = state.target;
+    Array.prototype.forEach.call(bestOfRow.querySelectorAll('.chip'), function(c){
+      c.classList.toggle('selected', parseInt(c.getAttribute('data-val'),10) === state.bestOf);
+    });
+    Array.prototype.forEach.call(layoutRow.querySelectorAll('.chip'), function(c){
+      c.classList.toggle('selected', c.getAttribute('data-val') === state.layout);
+    });
+    showGame();
+  }
+})();
+</script>
+</body>
+</html>
